@@ -54,6 +54,33 @@
   .arrow { font-size: 1.4rem; line-height: 1; padding: 8px 14px 10px; }
   button:disabled { opacity: .4; cursor: default; }
   @media (max-width: 420px) { .pager { gap: 6px; } #thumbs { gap: 5px; } .thumb img { height: 36px; } .arrow { padding: 6px 10px 8px; } }
+  /* Full screen where the browser has none (iPhone): the painting fills the browser window */
+  #hint { display: none; }
+  body.filled { overflow: hidden; }
+  #stage.fill { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10; background: #000; overflow: hidden; align-items: flex-start; justify-content: flex-start; touch-action: none; }
+  #stage.fill .frame { flex: none; padding: 0; background: none; box-shadow: none; }
+  #stage.fill #view { width: max(100vw, calc(100vh * var(--ar))); width: max(100vw, calc(100dvh * var(--ar))); min-width: 0; touch-action: none; will-change: transform; }
+  #stage.fill #hint { display: block; position: absolute; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 8px 16px; border-radius: 20px; background: rgba(0,0,0,.55); white-space: nowrap; pointer-events: none; animation: hint 5s ease-in forwards; }
+  @keyframes hint { 0%, 65% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+  /* Phones: buttons big enough for a thumb, and a swipe that starts on one still scrolls the page */
+  @media (pointer: coarse), (max-width: 600px) {
+    button { min-height: 44px; min-width: 44px; touch-action: manipulation; }
+    input[type="number"] { min-height: 44px; font-size: 16px; }  /* any smaller and iPhones zoom in on a tap */
+    input[type="range"] { height: 44px; }
+  }
+  /* Held upright: thin frame and margins, so the painting is nearly as wide as the screen */
+  @media (orientation: portrait) and (max-width: 600px) {
+    body { padding: 12px 0; gap: 12px; }
+    .frame { padding: 6px; }
+    #view { width: min(calc(100vw - 12px), calc(70vh * var(--ar))); min-width: 0; }
+  }
+  @media (max-width: 340px) { .thumb img { height: 30px; } }
+  /* Held sideways: the painting takes the height of the screen, with everything else below */
+  @media (orientation: landscape) and (max-height: 500px) {
+    body { padding: 6px 8px 16px; justify-content: flex-start; }
+    .frame { padding: 5px; }
+    #view { width: min(calc(100vw - 26px), calc((100vh - 22px) * var(--ar))); width: min(calc(100vw - 26px), calc((100dvh - 22px) * var(--ar))); min-width: 0; }
+  }
 </style>
 </head>
 <body>
@@ -1025,13 +1052,15 @@ const togglePlay = () => {
 $("play").onclick = togglePlay;
 $("leaves").onclick = e => { state.leaves = !state.leaves; press(e.target, state.leaves); redraw(); };
 $("sound").onclick = e => {
+  // "playback" lets iPhones play it with the silent switch on: tapping Sound already asks to hear it
+  if (navigator.audioSession) navigator.audioSession.type = audio ? "auto" : "playback";
   if (audio) { audio.stop(); audio = null; } else audio = startSound();
   press(e.target, !!audio);
 };
 $("wind").oninput = e => { state.wind = +e.target.value; redraw(); };
 $("light").oninput = e => { state.light = P.light = +e.target.value; redraw(); };
 $("compare").onclick = e => { state.still = !state.still; press(e.target, state.still); redraw(); };
-$("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("stage").requestFullscreen?.();
+$("full").onclick = () => isFull() ? leaveFull() : enterFull();
 
 /* ---------- Paging: arrows, thumbnails, arrow keys, or a swipe across the picture ---------- */
 $("prev").onclick = () => go(index - 1);
@@ -1048,6 +1077,7 @@ PAINTINGS.forEach((p, i) => {
 });
 document.addEventListener("keydown", e => {
   if (e.target.type === "range" || e.target.type === "number" || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "Escape" && filling()) fill(false);
   if (e.key === "ArrowLeft") go(index - 1);
   else if (e.key === "ArrowRight") go(index + 1);
 });
@@ -1057,14 +1087,32 @@ view.onpointerup = e => {
   if (downAt !== null && Math.abs(e.clientX - downAt) > 50) { swiped = true; go(index + (e.clientX < downAt ? 1 : -1)); }
   downAt = null;
 };
-view.onclick = () => { if (!swiped && document.fullscreenElement) document.exitFullscreen(); };
+view.onclick = () => { if (!swiped && isFull()) leaveFull(); };
 
 /* ---------- Full screen: the painting fills the monitor, and the view drifts very slowly over what spills past the edges ---------- */
 const stage = $("stage"), mount = view.parentElement;
+// iPhones have no true full screen, so there the painting fills the browser window instead
+const filling = () => stage.classList.contains("fill");
+const isFull = () => document.fullscreenElement === stage || filling();
+const hint = document.createElement("div");
+hint.id = "hint"; hint.textContent = "Tap to return";
+stage.append(hint);
+const fill = on => {
+  stage.classList.toggle("fill", on);
+  document.body.classList.toggle("filled", on);
+  PAINTINGS.forEach(p => p.pan = 0);
+  if (loaded) drift(0);
+  stayAwake();
+};
+const enterFull = () => {
+  if (!stage.requestFullscreen) return fill(true);
+  stage.requestFullscreen()?.catch(() => fill(true));
+};
+const leaveFull = () => document.fullscreenElement ? document.exitFullscreen() : fill(false);
 const PAN_SPEED = .005;    // share of the screen's height travelled each second, on average
 const PAN_SHORTEST = 45;   // seconds: even a small overhang is never crossed faster than this
 const drift = dt => {
-  if (document.fullscreenElement !== stage) { view.style.transform = ""; return; }
+  if (!isFull()) { view.style.transform = ""; return; }
   const overX = Math.max(0, view.offsetWidth - stage.clientWidth), overY = Math.max(0, view.offsetHeight - stage.clientHeight);
   const seconds = Math.max(PAN_SHORTEST, Math.max(overX, overY) / (PAN_SPEED * stage.clientHeight));
   P.pan = (P.pan || 0) + dt / seconds;          // each painting remembers where its own view had got to
@@ -1076,7 +1124,7 @@ document.addEventListener("fullscreenchange", () => { PAINTINGS.forEach(p => p.p
 /* ---------- Keep the screen awake for as long as a painting is full screen ---------- */
 let awake = null, asking = false;
 const stayAwake = async () => {
-  const wanted = () => document.fullscreenElement === stage && document.visibilityState === "visible";
+  const wanted = () => isFull() && document.visibilityState === "visible";
   if (!wanted()) { awake?.release(); awake = null; return; }
   if (awake || asking || !navigator.wakeLock) return;
   asking = true;
