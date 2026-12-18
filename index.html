@@ -1052,18 +1052,18 @@ function drawPetals(t) {
   }
 }
 
-/* her gold strokes: now one is slowly taken off and another painted back on, then a rest */
-const GOLD_BEAT = 9;    // from one pair of strokes to the next, in seconds at a pace of 1
-const GOLD_PACE = 1.33;   // how much faster than that the whole cycle runs, strokes and rests alike
+/* her gold strokes: one is slowly taken off and another painted back on, one pair straight after the last */
+const GOLD_BEAT = 6;    // from one pair of strokes to the next, in seconds at a pace of 1
+const GOLD_PACE = 1.33;   // how much faster than that the whole cycle runs
 const GOLD_AWAY = 4;    // beats a stroke stays off, so about this many are missing at any time
 const goldOrder = Array.from({ length: BLOSSOM.strokes }, (_, i) => i).sort((a, b) => rand(a + 401) - rand(b + 401));
 const goldNow = new Uint8Array(256 * 4);
 function paintGold(t) {   // t: seconds since the painting came on screen
   const s = t * GOLD_PACE, n = goldOrder.length, k = Math.floor(s / GOLD_BEAT) + GOLD_AWAY, u = s % GOLD_BEAT;
-  const ease = (from, to) => { const x = Math.max(0, Math.min(1, (u - from) / (to - from))); return x * x * (3 - 2 * x); };
+  const ease = (from, to) => Math.max(0, Math.min(1, (u - from) / (to - from)));   // an even speed, so the brush never seems to stop
   for (let i = 0; i < n; i++) goldNow[4 * (i + 1)] = 255;
   for (let back = 0; back <= GOLD_AWAY; back++) {
-    const done = back === 0 ? 1 - ease(.5, 4.5) : back === GOLD_AWAY ? ease(2, 6.5) : 0;
+    const done = back === 0 ? 1 - ease(0, 4) : back === GOLD_AWAY ? ease(1.5, 6) : 0;
     goldNow[4 * (goldOrder[(k - back) % n] + 1)] = Math.round(255 * done);
   }
 }
